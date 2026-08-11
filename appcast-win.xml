@@ -1,0 +1,9 @@
+<?xml version="1.0" standalone="yes"?>
+<!-- 윈도 빌드의 업데이트 피드. 맥 쪽 appcast.xml 과 일부러 나눠 뒀다 —
+     이미 나간 맥 항목을 건드리지 않아도 되고, 버전도 서로 끌려다니지 않는다.
+     항목은 windows/make_exe.sh dist 가 출력해 주는 것을 그대로 붙인다. -->
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>LangToggle for Windows</title>
+    </channel>
+</rss>

@@ -56,6 +56,12 @@ Developer ID 서명 + 애플 공증(Notarized Developer ID)까지 돼 있어 경
 **로그인 시 자동 실행**을 켜면 재부팅 후에도 뜬다(`SMAppService`).
 키캡을 클릭해도 지금 쓰던 앱의 포커스는 그대로다 — 창이 `.nonactivatingPanel` 이라 입력을 뺏지 않는다.
 
+### Windows
+
+[`windows/`](windows/README.md) 에 같은 키캡을 Win32 로 다시 만든 것이 있다. 릴리스에서
+`LangToggle-<버전>-win-x64.exe` 를 받아 실행하면 된다 — 설치 프로그램도 런타임 설치도 없다.
+생김새와 몸짓은 같고, 한/영이 레이아웃이 아니라 IME 모드 안에 있는 경우까지 다룬다.
+
 ## 업데이트
 
 할 게 없다. 하루에 한 번 조용히 확인하고, 새 버전이 있으면 받아 뒀다가 다음에 실행될 때 그걸로 뜬다.
