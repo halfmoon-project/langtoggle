@@ -16,6 +16,16 @@ cd "$(dirname "$0")"
 VERSION=1.2.2
 
 MODE="${1:-local}"
+BUILD_ARCH="${BUILD_ARCH:-$(uname -m)}"
+case "$BUILD_ARCH" in
+  arm64|x86_64) ;;
+  *) echo "지원하지 않는 아키텍처: $BUILD_ARCH" >&2; exit 2 ;;
+esac
+if [[ "$BUILD_ARCH" == x86_64 ]]; then
+  UPDATE_ENABLED=false
+else
+  UPDATE_ENABLED=true
+fi
 NOTARY_PROFILE="${NOTARY_PROFILE:-langtoggle}"
 
 # --- 자동 업데이트(Sparkle) ---------------------------------------------------
@@ -58,6 +68,7 @@ slim_sparkle() {
   local v=$dst/Versions/B
   # 샌드박스 앱 전용이다. 이 앱은 샌드박스가 아니라 Sparkle 공식 문서도 떼라고 안내한다. (-424KB)
   rm -rf "$v/XPCServices"
+  [[ ! -L "$dst/XPCServices" ]] || unlink "$dst/XPCServices"
   # 헤더는 빌드할 때만 필요하고 빌드는 vendor/ 원본을 본다. (-224KB)
   rm -rf "$v/Headers" "$v/PrivateHeaders" "$v/Modules" \
          "$dst/Headers" "$dst/PrivateHeaders" "$dst/Modules"
@@ -67,16 +78,26 @@ slim_sparkle() {
     keep=$(basename "$d")
     [ "$keep" = Base.lproj ] || [ "$keep" = ko.lproj ] || rm -rf "$d"
   done
-  # arm64 전용 앱이라 x86_64 슬라이스는 순수 낭비다. (-950KB)
-  for f in "$v/Sparkle" "$v/Autoupdate" "$v/Updater.app/Contents/MacOS/Updater"; do
-    lipo -thin arm64 "$f" -output "$f.thin"
-    mv "$f.thin" "$f"
-  done
+  # 복사본의 모든 Mach-O에 대상 슬라이스가 있는지 확인한다.
+  local f arches
+  while IFS= read -r -d '' f; do
+    [[ "$(file -b "$f")" == *Mach-O* ]] || continue
+    arches=$(lipo -archs "$f")
+    if ! lipo "$f" -verify_arch "$BUILD_ARCH"; then
+      echo "대상 아키텍처 없음: $f ($arches), 필요: $BUILD_ARCH" >&2
+      return 1
+    fi
+    if [[ "$arches" == *" "* ]]; then
+      lipo "$f" -thin "$BUILD_ARCH" -output "$f.thin"
+      mv "$f.thin" "$f"
+    fi
+  done < <(find "$dst" -type f -print0)
 }
 
 # 중첩 번들은 안쪽부터 서명한다 — 바깥을 먼저 서명해 봐야 안쪽을 건드리는 순간 봉인이 깨진다.
 # --deep 은 안 쓴다. 중첩 번들에 바깥 앱의 서명 옵션을 덮어써서 공증에서 걸린다.
 sign_all() {
+  xattr -crs "$BUILD"
   local spk=$BUILD/Contents/Frameworks/Sparkle.framework
   codesign --force "$@" "$spk/Versions/B/Updater.app"
   codesign --force "$@" "$spk/Versions/B/Autoupdate"
@@ -104,7 +125,7 @@ mkdir -p "$BUILD/Contents/MacOS" "$BUILD/Contents/Resources/assets"
 # main.swift 하나가 아니라 루트의 .swift 를 다 넘긴다 — 파일이 늘어도 여기는 안 고친다.
 # rpath 가 둘인 이유: 번들은 Contents/Frameworks 에서, 리포 루트에 그냥 빌드한 맨 바이너리는
 # vendor/ 에서 Sparkle 을 찾는다. 안 맞는 쪽은 dyld 가 그냥 지나간다.
-swiftc -O ./*.swift \
+swiftc -O -target "${BUILD_ARCH}-apple-macosx13.0" ./*.swift \
   -F "$VENDOR" -framework Sparkle \
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   -Xlinker -rpath -Xlinker @executable_path/vendor \
@@ -127,7 +148,12 @@ iconutil -c icns "$ICONSET" -o "$BUILD/Contents/Resources/LangToggle.icns"
 # 로컬 빌드는 자동 확인을 끈다. 개발 중인 빌드가 배포판으로 조용히 덮이면 곤란하다 —
 # 수동 확인(우클릭 메뉴)은 로컬에서도 그대로 된다.
 AUTOCHECK=false
-[ "$MODE" = "dist" ] && AUTOCHECK=true
+if [[ "$MODE" == dist && "$UPDATE_ENABLED" == true ]]; then AUTOCHECK=true; fi
+UPDATE_KEYS=""
+if [[ "$UPDATE_ENABLED" == true ]]; then
+  UPDATE_KEYS="<key>SUFeedURL</key><string>$FEED_URL</string>
+  <key>SUPublicEDKey</key><string>$SPARKLE_PUBKEY</string>"
+fi
 
 # 따옴표 없는 heredoc — $VERSION 을 치환한다. 본문에 다른 $ 나 백틱이 없어야 한다.
 cat > "$BUILD/Contents/Info.plist" <<PLIST
@@ -144,13 +170,21 @@ cat > "$BUILD/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
-  <key>SUFeedURL</key><string>$FEED_URL</string>
-  <key>SUPublicEDKey</key><string>$SPARKLE_PUBKEY</string>
+  $UPDATE_KEYS
   <key>SUEnableAutomaticChecks</key><$AUTOCHECK/>
-  <key>SUAutomaticallyUpdate</key><true/>
+  <key>SUAutomaticallyUpdate</key><$UPDATE_ENABLED/>
+  <key>LangToggleUpdatesEnabled</key><$UPDATE_ENABLED/>
   <key>SUScheduledCheckInterval</key><integer>86400</integer>
 </dict></plist>
 PLIST
+
+# 설치 없이 로컬 서명된 번들을 생성한다.
+if [[ "$MODE" == build ]]; then
+  sign_all --sign -
+  codesign --verify --deep --strict --verbose=2 "$BUILD"
+  echo "빌드 완료: $BUILD ($BUILD_ARCH)"
+  exit 0
+fi
 
 # --- 로컬 설치 모드 -----------------------------------------------------------
 if [ "$MODE" = "local" ]; then
@@ -171,7 +205,7 @@ fi
 
 # --- 배포 모드 ----------------------------------------------------------------
 if [ "$MODE" != "dist" ]; then
-  echo "알 수 없는 모드: $MODE  (local | dist)" >&2
+  echo "알 수 없는 모드: $MODE  (build | local | dist)" >&2
   exit 2
 fi
 
