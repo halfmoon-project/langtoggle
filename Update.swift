@@ -13,6 +13,7 @@ import Sparkle
 enum Updater {
     /// 맨 바이너리로 돌리면 읽을 Info.plist 도 갈아치울 번들도 없다.
     static let available = Bundle.main.bundleIdentifier != nil
+        && (Bundle.main.object(forInfoDictionaryKey: "LangToggleUpdatesEnabled") as? Bool ?? true)
 
     private static var controller: SPUStandardUpdaterController?
 
@@ -48,6 +49,10 @@ enum Updater {
     /// Sparkle 이 뭘 보고 있는지 그대로 찍는다. 번들 안에서 실행해야 Info.plist 가 읽힌다:
     ///   /Applications/LangToggle.app/Contents/MacOS/LangToggle --check-update
     static func probe() {
+        guard available else {
+            print("이 빌드에서는 업데이트가 비활성화되어 있습니다.")
+            return
+        }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let probe = Probe()

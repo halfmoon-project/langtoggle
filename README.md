@@ -210,3 +210,22 @@ uv run --with pillow --with numpy --with fonttools python build_icons.py
 ## 라이센스
 
 [MIT](./LICENSE)
+
+### Intel 및 로컬 빌드
+
+macOS 13 이상과 Swift Command Line Tools가 필요합니다.
+
+```bash
+./make_app.sh build
+# 대상 아키텍처 지정
+BUILD_ARCH=x86_64 ./make_app.sh build
+```
+
+결과는 `build/LangToggle.app`에 ad-hoc 서명되어 생성됩니다.
+`BUILD_ARCH` 기본값은 호스트 아키텍처이며 `arm64`, `x86_64`를 지원합니다.
+Intel 빌드는 공식 Sparkle 업데이트를 비활성화합니다. 새 버전은 수동 설치해야 합니다.
+ARM64 빌드는 기존 업데이트 정책을 유지합니다.
+
+Self-test는 assert가 활성화된 `-Onone` 빌드에서 실행합니다.
+한글 및 ABC 입력 소스가 설치되어 있어야 하며 실행 중 입력 소스가 잠시 바뀝니다.
+배포용 Developer ID 서명과 공증은 별도 자격증명이 필요합니다.
